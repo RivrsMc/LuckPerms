@@ -25,21 +25,15 @@
 
 package me.lucko.luckperms.forge.context;
 
-import me.lucko.luckperms.common.context.manager.DetachedContextManager;
-import me.lucko.luckperms.common.context.manager.QueryOptionsSupplier;
+import me.lucko.luckperms.common.context.manager.SimpleContextManager;
+import me.lucko.luckperms.common.minecraft.context.MinecraftContextManager;
 import me.lucko.luckperms.forge.LPForgePlugin;
-import me.lucko.luckperms.forge.capabilities.UserCapabilityImpl;
-import net.luckperms.api.query.OptionKey;
 import net.luckperms.api.query.QueryOptions;
 import net.minecraft.server.level.ServerPlayer;
-import org.checkerframework.checker.nullness.qual.Nullable;
 
-import java.util.Objects;
 import java.util.UUID;
 
-public class ForgeContextManager extends DetachedContextManager<ServerPlayer, ServerPlayer> {
-    public static final OptionKey<Boolean> INTEGRATED_SERVER_OWNER = OptionKey.of("integrated_server_owner", Boolean.class);
-
+public class ForgeContextManager extends SimpleContextManager<ServerPlayer, ServerPlayer> implements MinecraftContextManager {
     public ForgeContextManager(LPForgePlugin plugin) {
         super(plugin, ServerPlayer.class, ServerPlayer.class);
     }
@@ -50,18 +44,8 @@ public class ForgeContextManager extends DetachedContextManager<ServerPlayer, Se
     }
 
     @Override
-    public @Nullable QueryOptionsSupplier getQueryOptionsSupplier(ServerPlayer subject) {
-        Objects.requireNonNull(subject, "subject");
-        UserCapabilityImpl capability = UserCapabilityImpl.getNullable(subject);
-        if (capability != null) {
-            return capability.getQueryOptionsSupplier();
-        }
-        return null;
-    }
-
-    @Override
     public void customizeQueryOptions(ServerPlayer subject, QueryOptions.Builder builder) {
-        if (subject.getServer() != null && subject.getServer().isSingleplayerOwner(subject.getGameProfile())) {
+        if (subject.level().getServer().isSingleplayerOwner(subject.nameAndId())) {
             builder.option(INTEGRATED_SERVER_OWNER, true);
         }
     }

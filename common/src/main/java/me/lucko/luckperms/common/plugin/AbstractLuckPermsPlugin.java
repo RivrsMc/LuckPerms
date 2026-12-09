@@ -29,6 +29,7 @@ import me.lucko.luckperms.common.actionlog.LogDispatcher;
 import me.lucko.luckperms.common.api.ApiRegistrationUtil;
 import me.lucko.luckperms.common.api.LuckPermsApiProvider;
 import me.lucko.luckperms.common.calculator.CalculatorFactory;
+import me.lucko.luckperms.common.command.access.CommandPermission;
 import me.lucko.luckperms.common.config.ConfigKeys;
 import me.lucko.luckperms.common.config.LuckPermsConfiguration;
 import me.lucko.luckperms.common.config.generic.adapter.ConfigurationAdapter;
@@ -40,6 +41,7 @@ import me.lucko.luckperms.common.context.calculator.ConfigurationContextCalculat
 import me.lucko.luckperms.common.dependencies.Dependency;
 import me.lucko.luckperms.common.dependencies.DependencyManager;
 import me.lucko.luckperms.common.dependencies.DependencyManagerImpl;
+import me.lucko.luckperms.common.dependencies.DependencyRepository;
 import me.lucko.luckperms.common.event.AbstractEventBus;
 import me.lucko.luckperms.common.event.EventDispatcher;
 import me.lucko.luckperms.common.event.gen.GeneratedEventClass;
@@ -131,7 +133,21 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
 
         // load some utilities early
         this.permissionRegistry = new AsyncPermissionRegistry(getBootstrap().getScheduler());
+        for (CommandPermission permission : CommandPermission.values()) {
+            this.permissionRegistry.insert(permission.getPermission());
+        }
+
         this.verboseHandler = new VerboseHandler(getBootstrap().getScheduler());
+
+        // load configuration
+        getLogger().info("Loading configuration...");
+        ConfigurationAdapter configFileAdapter = provideConfigurationAdapter();
+        this.configuration = new LuckPermsConfiguration(this, new MultiConfigurationAdapter(this,
+                new FileSecretConfigAdapter(this),
+                new SystemPropertyConfigAdapter(this),
+                new EnvironmentVariableConfigAdapter(this),
+                configFileAdapter
+        ));
     }
 
     public final void enable() {
@@ -143,16 +159,6 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
 
         // setup log dispatcher instance early
         this.logDispatcher = new LogDispatcher(this);
-
-        // load configuration
-        getLogger().info("Loading configuration...");
-        ConfigurationAdapter configFileAdapter = provideConfigurationAdapter();
-        this.configuration = new LuckPermsConfiguration(this, new MultiConfigurationAdapter(this,
-                new FileSecretConfigAdapter(this),
-                new SystemPropertyConfigAdapter(this),
-                new EnvironmentVariableConfigAdapter(this),
-                configFileAdapter
-        ));
 
         // setup a bytebin instance
         this.httpClient = new OkHttpClient.Builder()
@@ -166,8 +172,7 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
         );
         this.bytesocks = new BytesocksClient(
                 this.httpClient,
-                getConfiguration().get(ConfigKeys.BYTESOCKS_HOST),
-                getConfiguration().get(ConfigKeys.BYTESOCKS_USE_TLS),
+                getConfiguration().get(ConfigKeys.BYTESOCKS_URL),
                 "luckperms/editor"
         );
         this.webEditorStore = new WebEditorStore(this);
@@ -208,7 +213,11 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
         this.syncTaskBuffer = new SyncTask.Buffer(this);
 
         // register commands
-        registerCommands();
+        if (skipCommandRegistration()) {
+            getLogger().warn("LuckPerms commands are disabled in the configuration for both console and players. Skipping command registration.");
+        } else {
+            registerCommands();
+        }
 
         // load internal managers
         getLogger().info("Loading internal permission managers...");
@@ -329,7 +338,7 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
     // hooks called during load
 
     protected DependencyManager createDependencyManager() {
-        return new DependencyManagerImpl(this);
+        return new DependencyManagerImpl(this, DependencyRepository.REMOTE_MAVEN_REPOSITORIES);
     }
 
     protected Set<Dependency> getGlobalDependencies() {
@@ -386,6 +395,11 @@ public abstract class AbstractLuckPermsPlugin implements LuckPermsPlugin {
         }
 
         return configFile;
+    }
+
+    protected boolean skipCommandRegistration() {
+        return getConfiguration().get(ConfigKeys.DISABLE_LUCKPERMS_COMMANDS_CONSOLE) &&
+                getConfiguration().get(ConfigKeys.DISABLE_LUCKPERMS_COMMANDS_PLAYERS);
     }
 
     @Override

@@ -33,7 +33,6 @@ import me.lucko.luckperms.common.model.User;
 import me.lucko.luckperms.common.plugin.util.AbstractConnectionListener;
 import me.lucko.luckperms.forge.ForgeSenderFactory;
 import me.lucko.luckperms.forge.LPForgePlugin;
-import me.lucko.luckperms.forge.capabilities.UserCapabilityImpl;
 import me.lucko.luckperms.forge.util.AsyncConfigurationTask;
 import net.kyori.adventure.text.Component;
 import net.minecraft.network.Connection;
@@ -45,8 +44,8 @@ import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent;
 import net.minecraftforge.event.network.GatherLoginConfigurationTasksEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.eventbus.api.listener.Priority;
+import net.minecraftforge.eventbus.api.listener.SubscribeEvent;
 
 import java.util.UUID;
 
@@ -72,8 +71,8 @@ public class ForgeConnectionListener extends AbstractConnectionListener {
             return;
         }
 
-        String username = gameProfile.getName();
-        UUID uniqueId = gameProfile.getId();
+        String username = gameProfile.name();
+        UUID uniqueId = gameProfile.id();
 
         if (this.plugin.getConfiguration().get(ConfigKeys.DEBUG_LOGINS)) {
             this.plugin.getLogger().info("Processing pre-login (sync phase) for " + uniqueId + " - " + username);
@@ -117,23 +116,25 @@ public class ForgeConnectionListener extends AbstractConnectionListener {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent(priority = Priority.HIGHEST)
     public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
         ServerPlayer player = (ServerPlayer) event.getEntity();
         GameProfile profile = player.getGameProfile();
 
         if (this.plugin.getConfiguration().get(ConfigKeys.DEBUG_LOGINS)) {
-            this.plugin.getLogger().info("Processing post-login for " + profile.getId() + " - " + profile.getName());
+            this.plugin.getLogger().info("Processing post-login for " + profile.id() + " - " + profile.name());
         }
 
-        User user = this.plugin.getUserManager().getIfLoaded(profile.getId());
+        handleLoggedIn(player.getUUID());
+
+        User user = this.plugin.getUserManager().getIfLoaded(profile.id());
 
         if (user == null) {
-            if (!getUniqueConnections().contains(profile.getId())) {
-                this.plugin.getLogger().warn("User " + profile.getId() + " - " + profile.getName() +
+            if (!getUniqueConnections().contains(profile.id())) {
+                this.plugin.getLogger().warn("User " + profile.id() + " - " + profile.name() +
                         " doesn't have data pre-loaded, they have never been processed during pre-login in this session.");
             } else {
-                this.plugin.getLogger().warn("User " + profile.getId() + " - " + profile.getName() +
+                this.plugin.getLogger().warn("User " + profile.id() + " - " + profile.name() +
                         " doesn't currently have data pre-loaded, but they have been processed before in this session.");
             }
 
@@ -146,16 +147,13 @@ public class ForgeConnectionListener extends AbstractConnectionListener {
             }
         }
 
-        // initialise capability
-        UserCapabilityImpl userCapability = UserCapabilityImpl.get(player);
-        userCapability.initialise(user, player, this.plugin);
         this.plugin.getContextManager().signalContextUpdate(player);
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
+    @SubscribeEvent(priority = Priority.LOWEST)
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ServerPlayer player = (ServerPlayer) event.getEntity();
-        handleDisconnect(player.getGameProfile().getId());
+        handleDisconnect(player.getGameProfile().id());
     }
 
 }

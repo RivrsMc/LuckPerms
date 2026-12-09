@@ -254,7 +254,15 @@ public class CommandsIntegrationTest {
 
                     .givenHasPermissions("luckperms.group.permission.info")
                     .whenRunCommand("group test permission info")
-                    .thenExpect("[LP] test does not have any permissions set.");
+                    .thenExpect("[LP] test does not have any permissions set.")
+
+                    .givenHasPermissions("luckperms.group.permission.set")
+                    .whenRunCommand("group test permission set {1-1000} true")
+                    .thenExpect("""
+                            [LP] Warning: Permission {1-1000} could not be parsed as shorthand: Range between 1 and 1000 exceeds limit of 250
+                            [LP] Set {1-1000} to true for test in context global.
+                            """
+                    );
         });
     }
 
@@ -1404,6 +1412,44 @@ public class CommandsIntegrationTest {
                                 > hello.world (server=test)
                                 """
                     );
+        });
+    }
+
+    @Test
+    public void testReadOnlyMode(@TempDir Path tempDir) {
+        Map<String, String> config = new HashMap<>(CONFIG);
+        config.put("commands-read-only-mode.players", "true");
+
+        TestPluginProvider.use(tempDir, config, (app, bootstrap, plugin) -> {
+            CommandExecutor executor = app.getCommandExecutor();
+
+            new CommandTester(executor)
+                    .givenHasPermissions("luckperms.group.permission.info")
+                    .whenRunCommand("group default permission info")
+                    .thenExpect("[LP] default does not have any permissions set.")
+
+                    .givenHasPermissions("luckperms.group.permission.info", "luckperms.group.permission.set")
+                    .whenRunCommand("group default permission set test true")
+                    .thenExpect("[LP] You do not have permission to use this command!", false)
+
+                    .givenHasAllPermissions()
+                    .whenRunCommand("group default permission set test true")
+                    .thenExpect("[LP] You do not have permission to use this command!");
+        });
+    }
+
+    @Test
+    public void testCommandsDisabled(@TempDir Path tempDir) {
+        Map<String, String> config = new HashMap<>(CONFIG);
+        config.put("disable-luckperms-commands.players", "true");
+
+        TestPluginProvider.use(tempDir, config, (app, bootstrap, plugin) -> {
+            CommandExecutor executor = app.getCommandExecutor();
+
+            new CommandTester(executor)
+                    .givenHasAllPermissions()
+                    .whenRunCommand("info")
+                    .thenExpect("[LP] LuckPerms commands are disabled.");
         });
     }
 

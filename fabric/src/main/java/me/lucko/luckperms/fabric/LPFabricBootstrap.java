@@ -25,19 +25,18 @@
 
 package me.lucko.luckperms.fabric;
 
-import com.mojang.authlib.GameProfile;
+import me.lucko.luckperms.common.minecraft.MinecraftLuckPermsBootstrap;
+import me.lucko.luckperms.common.minecraft.MinecraftSchedulerAdapter;
 import me.lucko.luckperms.common.plugin.bootstrap.LuckPermsBootstrap;
 import me.lucko.luckperms.common.plugin.classpath.ClassPathAppender;
 import me.lucko.luckperms.common.plugin.logging.Log4jPluginLogger;
 import me.lucko.luckperms.common.plugin.logging.PluginLogger;
-import me.lucko.luckperms.common.plugin.scheduler.SchedulerAdapter;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.luckperms.api.platform.Platform;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
 import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
@@ -45,18 +44,13 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 
 /**
  * Bootstrap plugin for LuckPerms running on Fabric.
  */
-public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedServerModInitializer {
+public final class LPFabricBootstrap extends MinecraftLuckPermsBootstrap implements LuckPermsBootstrap, DedicatedServerModInitializer {
 
     private static final String MODID = "luckperms";
 
@@ -73,7 +67,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
     /**
      * A scheduler adapter for the platform
      */
-    private final SchedulerAdapter schedulerAdapter;
+    private final MinecraftSchedulerAdapter schedulerAdapter;
 
     /**
      * The plugin class path appender
@@ -103,7 +97,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
         this.modContainer = FabricLoader.getInstance().getModContainer(MODID)
                 .orElseThrow(() -> new RuntimeException("Could not get the LuckPerms mod container."));
         this.logger = new Log4jPluginLogger(LogManager.getLogger(MODID));
-        this.schedulerAdapter = new FabricSchedulerAdapter(this);
+        this.schedulerAdapter = new MinecraftSchedulerAdapter(this);
         this.classPathAppender = new FabricClassPathAppender();
         this.plugin = new LPFabricPlugin(this);
     }
@@ -116,7 +110,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
     }
 
     @Override
-    public SchedulerAdapter getScheduler() {
+    public MinecraftSchedulerAdapter getScheduler() {
         return this.schedulerAdapter;
     }
 
@@ -139,6 +133,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
         // Register the Server startup/shutdown events now
         ServerLifecycleEvents.SERVER_STARTING.register(this::onServerStarting);
         ServerLifecycleEvents.SERVER_STOPPING.register(this::onServerStopping);
+        ServerLifecycleEvents.SERVER_STOPPED.register(this::onServerStopped);
         this.plugin.registerFabricListeners();
     }
 
@@ -153,6 +148,15 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
         this.server = null;
     }
 
+    private void onServerStopped(MinecraftServer server) {
+        if (this.server == null) {
+            return;
+        }
+
+        this.plugin.disable();
+        this.server = null;
+    }
+
     @Override
     public CountDownLatch getLoadLatch() {
         return this.loadLatch;
@@ -163,8 +167,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
         return this.enableLatch;
     }
 
-    // MinecraftServer singleton getter
-
+    @Override
     public Optional<MinecraftServer> getServer() {
         return Optional.ofNullable(this.server);
     }
@@ -203,7 +206,7 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
 
-        return getServer().map(MinecraftServer::getVersion).orElse("null") + " - fabric-api@" + fabricApiVersion;
+        return getServer().map(MinecraftServer::getServerVersion).orElse("null") + " - fabric-api@" + fabricApiVersion;
     }
 
     @Override
@@ -225,58 +228,6 @@ public final class LPFabricBootstrap implements LuckPermsBootstrap, DedicatedSer
         }
     }
 
-    @Override
-    public Optional<ServerPlayerEntity> getPlayer(UUID uniqueId) {
-        return getServer().map(MinecraftServer::getPlayerManager).map(s -> s.getPlayer(uniqueId));
-    }
 
-    @Override
-    public Optional<UUID> lookupUniqueId(String username) {
-        return getServer().map(MinecraftServer::getUserCache).flatMap(c -> c.findByName(username)).map(GameProfile::getId);
-
-    }
-
-    @Override
-    public Optional<String> lookupUsername(UUID uniqueId) {
-        return getServer().map(MinecraftServer::getUserCache).flatMap(c -> c.getByUuid(uniqueId)).map(GameProfile::getName);
-    }
-
-    @Override
-    public int getPlayerCount() {
-        return getServer().map(MinecraftServer::getCurrentPlayerCount).orElse(0);
-    }
-
-    @Override
-    public Collection<String> getPlayerList() {
-        return getServer().map(MinecraftServer::getPlayerManager)
-                .map(server -> {
-                    List<ServerPlayerEntity> players = server.getPlayerList();
-                    List<String> list = new ArrayList<>(players.size());
-                    for (ServerPlayerEntity player : players) {
-                        list.add(player.getGameProfile().getName());
-                    }
-                    return list;
-                })
-                .orElse(Collections.emptyList());
-    }
-
-    @Override
-    public Collection<UUID> getOnlinePlayers() {
-        return getServer().map(MinecraftServer::getPlayerManager)
-                .map(server -> {
-                    List<ServerPlayerEntity> players = server.getPlayerList();
-                    List<UUID> list = new ArrayList<>(players.size());
-                    for (ServerPlayerEntity player : players) {
-                        list.add(player.getGameProfile().getId());
-                    }
-                    return list;
-                })
-                .orElse(Collections.emptyList());
-    }
-
-    @Override
-    public boolean isPlayerOnline(UUID uniqueId) {
-        return getServer().map(MinecraftServer::getPlayerManager).map(s -> s.getPlayer(uniqueId) != null).orElse(false);
-    }
 
 }
